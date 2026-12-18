@@ -4,6 +4,10 @@
 # If not running interactively, don't do anything else (leave this above the rc source)
 [[ $- != *i* ]] && return
 
+# ble.sh: editor de linea con sugerencia gris en vivo (estilo fish).
+# Cargado temprano con --noattach; se adjunta al final del bashrc (ble-attach).
+[[ -r ~/.local/share/blesh/ble.sh ]] && source ~/.local/share/blesh/ble.sh --noattach
+
 # All the default Omarchy aliases and functions
 # (don't mess with these directly, just overwrite them here!)
 source "$OMARCHY_PATH/default/bash/rc"
@@ -33,3 +37,6 @@ atuin-predict-widget() {
   fi
 }
 bind -x '"\C-t": atuin-predict-widget'
+
+# Adjuntar ble.sh despues de todo (atuin incluido)
+ble-attach 2> /dev/null
