@@ -18,3 +18,6 @@ source "$OMARCHY_PATH/default/bash/rc"
 export PATH="$HOME/.local/bin:$PATH"
 
 export PATH=$PATH:/home/trujillo/.spicetify
+
+# Atuin: historial con búsqueda difusa y Ctrl+R mejorado
+eval "$(atuin init bash)"
