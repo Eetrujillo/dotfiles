@@ -9,6 +9,12 @@
 function ble/complete/auto-complete/source:atuin-history {
   local prefix=${_ble_edit_str:0:_ble_edit_ind}
   [[ ${prefix//[[:space:]]/} ]] || return 0
+  # Comandos de "usar y tirar": abortar TODO el auto-completado (148),
+  # para que la fuente syntax tampoco sugiera archivos viejos.
+  local base=${prefix%%[[:space:]]*}
+  case $base in
+    mkdir|rm|echo|touch|cp|mv|chmod|chown|kill|wget|curl) return 148 ;;
+  esac
   local ret
   ret=$(READLINE_LINE="$prefix" READLINE_POINT="${#prefix}" \
         atuin-predict "$PWD" 2>/dev/null)
@@ -31,4 +37,3 @@ bleopt complete_auto_complete_opts=history-disabled
 ble-bind -m auto_complete -f C-i  auto_complete/insert
 ble-bind -m auto_complete -f TAB  auto_complete/insert
 ble-bind -m auto_complete -f right auto_complete/cancel-default
-
