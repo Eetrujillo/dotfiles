@@ -26,6 +26,15 @@ from pathlib import Path
 DB = Path("~/.atuin/data/history.db").expanduser()
 SAME_CWD_BONUS = 2
 
+# Commands whose arguments recur (keep full suggestion incl. args).
+KEEP_ARGS = {"cd", "ls", "cat", "less", "git", "docker", "kubectl",
+             "ssh", "code", "vim", "nano"}
+
+# One-off-argument commands: suggest the command only, never replay
+# old arguments (mkdir X, rm Y, echo Z ...).
+TRUNCATE_ARGS = {"mkdir", "rm", "echo", "touch", "cp", "mv", "chmod",
+                 "chown", "kill", "wget", "curl"}
+
 
 def prefix_score(prefix):
     """Rank candidate commands that extend the current prefix."""
@@ -52,6 +61,12 @@ def prefix_score(prefix):
     return best
 
 
+def truncate(cmd):
+    """One-off-argument commands are suggested bare (first token only)."""
+    base = cmd.split()[0]
+    return base if base in TRUNCATE_ARGS else cmd
+
+
 def main():
     line = os.environ.get("READLINE_LINE", "")
     point = int(os.environ.get("READLINE_POINT", "0") or 0)
@@ -60,7 +75,7 @@ def main():
         return
     best = prefix_score(prefix)
     if best and best != prefix:
-        print(best, end="")
+        print(truncate(best), end="")
 
 
 if __name__ == "__main__":
