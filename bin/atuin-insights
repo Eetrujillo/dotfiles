@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""atuin-insights: analyze your atuin shell history for usage patterns.
+
+Read-only over the atuin SQLite database. Shows the patterns atuin's
+Ctrl+R search does not surface: what you run most, common flags,
+command transitions ("after X I run Y"), per-directory habits, and
+failure rates.
+
+Usage:
+  atuin-insights                 # summary dashboard
+  atuin-insights top [--limit N]          # most-used first words
+  atuin-insights full [--limit N]         # most-used full commands
+  atuin-insights flags [--tool git]       # subcommands/flags per tool
+  atuin-insights transitions [--limit N]  # "after X comes Y" bigrams
+  atuin-insights dirs [--limit N]         # habits per directory
+  atuin-insights failures [--limit N]     # commands with most failures
+  atuin-insights --json                   # everything, machine readable
+"""
+
+import argparse
+import collections
+import json
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+DB = os.environ.get("ATUIN_DB", "~/.atuin/data/history.db")
+
+
+def db_path():
+    p = Path(DB).expanduser()
+    if not p.exists():
+        sys.exit(f"error: atuin database not found at {p}")
+    return f"file:{p}?mode=ro"  # read-only, never touch atuin's data
+
+
+def rows():
+    con = sqlite3.connect(db_path(), uri=True)
+    con.row_factory = sqlite3.Row
+    data = con.execute(
+        "SELECT timestamp, duration, exit, command, cwd, session FROM history"
+    ).fetchall()
+    con.close()
+    # Imported-from-file entries have no real execution context:
+    # atuin records them with exit=-1 and cwd=unknown. Exclude them
+    # so frequency stats reflect what was actually run.
+    return [r for r in data if r["exit"] != -1 and r["cwd"] != "unknown"]
+
+
+def first_word(cmd):
+    # ignore leading env assignments (FOO=bar cmd ...)
+    for tok in cmd.split():
+        if "=" in tok and tok.split("=", 1)[0].isidentifier():
+            continue
+        return tok
+    return cmd.split()[0] if cmd.split() else cmd
+
+
+def arg_tokens(cmd, tool):
+    """Subcommands and flags used after the tool name (e.g. git status -s)."""
+    toks = cmd.split()
+    try:
+        i = toks.index(tool)
+    except ValueError:
+        return []
+    out = []
+    for t in toks[i + 1:]:
+        if t.startswith("-") and len(t) > 1:
+            out.append(t)
+        elif not t.startswith("-") and t.isidentifier():
+            out.append(t)
+        if len(out) >= 4:  # keep analysis cheap
+            break
+    return out
+
+
+def transitions(data):
+    seq = collections.defaultdict(list)
+    for r in data:
+        seq[r["session"]].append(r)
+    pairs = collections.Counter()
+    for sess in seq.values():
+        sess.sort(key=lambda r: r["timestamp"])
+        for a, b in zip(sess, sess[1:]):
+            wa, wb = first_word(a["command"]), first_word(b["command"])
+            if wa and wb and a["exit"] == 0:  # only chains that actually worked
+                pairs[(wa, wb)] += 1
+    return pairs
+
+
+def dashboard(data):
+    cmds = [first_word(r["command"]) for r in data]
+    fails = sum(1 for r in data if r["exit"] != 0)
+    cwds = collections.Counter(r["cwd"] for r in data)
+    trans = transitions(data)
+    print(f"history: {len(data)} commands | failures: {fails}"
+          f" ({fails / len(data):.0%}) | dirs: {len(cwds)}")
+    print("\nTop 10 first words:")
+    for w, n in collections.Counter(cmds).most_common(10):
+        print(f"  {n:5d}  {w}")
+    print("\nTop 5 transitions (after X -> Y):")
+    for (a, b), n in trans.most_common(5):
+        print(f"  {n:5d}  {a}  ->  {b}")
+    print("\nTop 5 directories:")
+    for d, n in cwds.most_common(5):
+        print(f"  {n:5d}  {d}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("topic", nargs="?", default="dashboard",
+                    choices=["dashboard", "top", "full", "flags",
+                             "transitions", "dirs", "failures"])
+    ap.add_argument("--limit", type=int, default=15)
+    ap.add_argument("--tool", default=None,
+                    help="for 'flags': tool to inspect (e.g. git)")
+    ap.add_argument("--json", action="store_true")
+    ns = ap.parse_args()
+    data = rows()
+    if not data:
+        sys.exit("error: atuin history is empty")
+    out = {}
+    if ns.topic == "dashboard":
+        if ns.json:
+            c = collections.Counter(first_word(r["command"]) for r in data)
+            out = {"total": len(data),
+                   "top": c.most_common(ns.limit),
+                   "transitions": transitions(data).most_common(ns.limit),
+                   "dirs": collections.Counter(
+                       r["cwd"] for r in data).most_common(ns.limit)}
+        else:
+            dashboard(data)
+    elif ns.topic == "top":
+        out = collections.Counter(
+            first_word(r["command"]) for r in data).most_common(ns.limit)
+    elif ns.topic == "full":
+        out = collections.Counter(
+            r["command"].strip() for r in data).most_common(ns.limit)
+    elif ns.topic == "flags":
+        tools = ([ns.tool] if ns.tool
+                 else [w for w, _ in collections.Counter(
+                     first_word(r["command"]) for r in data).most_common(5)])
+        for t in tools:
+            out[t] = collections.Counter(
+                a for r in data if first_word(r["command"]) == t
+                for a in arg_tokens(r["command"], t)).most_common(ns.limit)
+    elif ns.topic == "transitions":
+        out = transitions(data).most_common(ns.limit)
+    elif ns.topic == "dirs":
+        d = collections.defaultdict(collections.Counter)
+        for r in data:
+            d[r["cwd"]][first_word(r["command"])] += 1
+        out = {k: v.most_common(5) for k, v in sorted(
+            d.items(), key=lambda kv: -sum(kv[1].values()))[:ns.limit]}
+    elif ns.topic == "failures":
+        f = collections.defaultdict(collections.Counter)
+        for r in data:
+            if r["exit"] != 0:
+                f[r["exit"]][first_word(r["command"])] += 1
+        out = {str(code): c.most_common(ns.limit)
+               for code, c in sorted(f.items(), key=lambda kv: -sum(kv[1].values()))}
+    if ns.json or ns.topic != "dashboard":
+        print(json.dumps(out, indent=2, ensure_ascii=False,
+                         default=lambda o: list(o)))
+
+
+if __name__ == "__main__":
+    main()
