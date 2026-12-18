@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""atuin-predict: predict the command you most likely mean.
+
+Widget helper for bash (used via `bind -x`). Reads the current
+readline buffer from the environment, scores candidates from the
+atuin database by frequency (with a bonus for commands run in the
+current directory), and prints the best suggestion.
+
+Ranking:
+  score = runs * (2 if same_cwd else 1)
+
+Environment:
+  READLINE_LINE   current input line
+  READLINE_POINT  cursor position in the line
+  $1              optional cwd override (defaults to $PWD)
+
+Prints exactly one line: the suggested command, or nothing if there
+is no candidate strictly longer than the current prefix.
+"""
+
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+DB = Path("~/.atuin/data/history.db").expanduser()
+SAME_CWD_BONUS = 2
+
+
+def prefix_score(prefix):
+    """Rank candidate commands that extend the current prefix."""
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        cur = con.execute(
+            "SELECT command, cwd, count(*) AS n FROM history "
+            "WHERE exit != -1 AND cwd != 'unknown' "
+            "  AND command LIKE ? ESCAPE '\\' "
+            "  AND length(command) > ? "
+            "GROUP BY command, cwd",
+            (prefix.replace("\\", "\\\\").replace("%", "\\%")
+                   .replace("_", "\\_").replace("'", "''") + "%",
+             len(prefix)),
+        )
+        best, best_score = None, 0
+        cwd = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
+        for command, entry_cwd, n in cur:
+            score = n * (SAME_CWD_BONUS if entry_cwd == cwd else 1)
+            if score > best_score:
+                best, best_score = command, score
+    finally:
+        con.close()
+    return best
+
+
+def main():
+    line = os.environ.get("READLINE_LINE", "")
+    point = int(os.environ.get("READLINE_POINT", "0") or 0)
+    prefix = line[:point]
+    if not prefix.strip():
+        return
+    best = prefix_score(prefix)
+    if best and best != prefix:
+        print(best, end="")
+
+
+if __name__ == "__main__":
+    main()

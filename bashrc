@@ -21,3 +21,15 @@ export PATH=$PATH:/home/trujillo/.spicetify
 
 # Atuin: historial con búsqueda difusa y Ctrl+R mejorado
 eval "$(atuin init bash)"
+
+# atuin-predict: Ctrl+T completa el comando que más probablemente querés
+# (frecuencia + bonus por directorio actual, sobre la DB de atuin)
+atuin-predict-widget() {
+  local sug
+  sug="$(atuin-predict "$PWD")"
+  if [[ -n $sug ]]; then
+    READLINE_LINE=$sug
+    READLINE_POINT=${#sug}
+  fi
+}
+bind -x '"\C-t": atuin-predict-widget'
