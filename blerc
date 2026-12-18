@@ -17,8 +17,12 @@ function ble/complete/auto-complete/source:atuin-history {
 }
 
 # Insertar nuestra fuente y desactivar la history de ble.sh
-ble/array#insert-before _ble_complete_auto_source history atuin-history
-bleopt complete_auto_history=
+# (eval-after-load: el array solo existe cuando core-complete cargó;
+# history-disabled vía complete_auto_complete_opts, que es la opción vigente)
+ble/util/import/eval-after-load core-complete '
+  ble/array#insert-before _ble_complete_auto_source history atuin-history
+'
+bleopt complete_auto_complete_opts=history-disabled
 
 # --- Intercambio Tab <-> flecha derecha ------------------------------------
 # Tab acepta la sugerencia gris (cuando hay una visible); sin sugerencia,
@@ -27,3 +31,4 @@ bleopt complete_auto_history=
 ble-bind -m auto_complete -f C-i  auto_complete/insert
 ble-bind -m auto_complete -f TAB  auto_complete/insert
 ble-bind -m auto_complete -f right auto_complete/cancel-default
+
