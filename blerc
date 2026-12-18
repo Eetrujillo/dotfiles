@@ -1,0 +1,29 @@
+# ~/.blerc - configuracion de ble.sh
+
+# --- Fuente de auto-sugerencia basada en atuin -----------------------------
+# Reemplaza la fuente history de ble.sh por atuin-predict, que respeta las
+# listas de "argumentos que se repiten" vs "usar y tirar" (mkdir, rm, echo...
+# se sugieren truncados, y si la sugerencia truncada no agrega nada, no se
+# muestra).
+
+function ble/complete/auto-complete/source:atuin-history {
+  local prefix=${_ble_edit_str:0:_ble_edit_ind}
+  [[ ${prefix//[[:space:]]/} ]] || return 0
+  local ret
+  ret=$(READLINE_LINE="$prefix" READLINE_POINT="${#prefix}" \
+        atuin-predict "$PWD" 2>/dev/null)
+  [[ -n $ret && ${#ret} -gt ${#prefix} ]] || return 0
+  ble/complete/auto-complete/enter h 0 "${ret:${#prefix}}" '' "$ret"
+}
+
+# Insertar nuestra fuente y desactivar la history de ble.sh
+ble/array#insert-before _ble_complete_auto_source history atuin-history
+bleopt complete_auto_history=
+
+# --- Intercambio Tab <-> flecha derecha ------------------------------------
+# Tab acepta la sugerencia gris (cuando hay una visible); sin sugerencia,
+# Tab sigue siendo el completado normal. La flecha derecha vuelve a mover
+# el cursor.
+ble-bind -m auto_complete -f C-i  auto_complete/insert
+ble-bind -m auto_complete -f TAB  auto_complete/insert
+ble-bind -m auto_complete -f right auto_complete/cancel-default
